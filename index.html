@@ -102,7 +102,7 @@
       <button type="button" class="btn btn-play" id="playBtn" onclick="togglePlay()">⏸ إيقاف الحركة</button>
       <button type="button" class="btn btn-save" id="saveBtn" onclick="saveValues()">💾 حفظ القيم</button>
       <button type="button" class="btn btn-excel" id="exportBtn" onclick="exportExcel()">📊 تصدير Excel</button>
-      <button type="button" class="btn btn-reset" onclick="resetDefaults()">↺ استعادة فبراير 2026</button>
+      <button type="button" class="btn btn-reset" onclick="resetDefaults()">↺ استعادة يناير 2026</button>
       <span class="badge" id="saveStatus">غير محفوظ</span>
     </div>
   </header>
@@ -165,7 +165,7 @@
         </div>
         <div class="row-2">
           <div class="field"><label>كمية الإنتاج (طن منتج)</label><input type="number" step="0.1" id="prodTons" value="1500" oninput="calc()"></div>
-          <div class="field"><label>أيام الشهر (للمتوسط اليومي)</label><input type="number" id="daysInMonth" value="28" oninput="calc()"></div>
+          <div class="field"><label>أيام الشهر (للمتوسط اليومي)</label><input type="number" id="daysInMonth" value="31" oninput="calc()"></div>
         </div>
         <div class="row-2">
           <div class="field"><label>القيمة الحرارية (kJ/kg)</label><input type="number" id="lhvVal" value="42700" oninput="calc()"></div>
@@ -329,287 +329,255 @@
     'sPrev','sCurr','prodTons','daysInMonth','lhvVal','deltaH'
   ];
 
-  let currentPeriod = 'monthly';
-  let playing = true;
+  const DEFAULTS = {
+    mRecPrev: 5750650, mRecCurr: 5852150,
+    mDailyPrev: 7571210, mDailyCurr: 7649630,
+    mForkPrev: 2294310, mForkCurr: 2294310,
+    adjLiters: 220, pricePerL: 560,
+    t1Prev: 16, t1Curr: 106,
+    t2Prev: 7, t2Curr: 5.5,
+    t3Prev: 17, t3Curr: 7,
+    tdPrev: 114, tdCurr: 110,
+    wPrev: 10000, wCurr: 11150,
+    sPrev: 5000000, sCurr: 6050000,
+    prodTons: 1500, daysInMonth: 31,
+    lhvVal: 42700, deltaH: 2600
+  };
 
-  function calcHorizCyl(hCm, diamM, lenM) {
-    const R = (diamM / 2) * 100;
-    const h = Math.max(0, Math.min(hCm, 2 * R));
+  // السعات التقريبية للخزانات الأربعة باللتر (مطابقة لجرد يناير 2026)
+  const TANK_CAPS = { t1: 67548, t2: 60036, t3: 51671, td: 7841 };
+  const DIESEL_DENSITY = 0.85; // kg/L
+
+  let period = 'monthly';
+  let isPlaying = true;
+
+  const fmt = (n, d = 0) => Number(n || 0).toLocaleString('en-US', {
+    minimumFractionDigits: d,
+    maximumFractionDigits: d
+  });
+
+  const val = (id) => {
+    const el = document.getElementById(id);
+    const v = parseFloat(el ? el.value : 0);
+    return Number.isFinite(v) ? v : 0;
+  };
+
+  function horizCylLiters(hCm, diamM, lengthM) {
+    const rCm = (diamM / 2) * 100;
+    const h = Math.max(0, Math.min(hCm, 2 * rCm));
     if (h === 0) return 0;
-    const part1 = (0.5 + (1 / 180) * Math.asin((h - R) / R) * (180 / Math.PI)) * Math.PI * R * R;
-    const part2 = (h - R) * Math.sqrt(Math.max(0, (2 * R * h) - (h * h)));
-    return (part1 + part2) * lenM * 100 / 1000;
+    const areaCm2 =
+      (0.5 + (1 / 180) * Math.asin((h - rCm) / rCm) * (180 / Math.PI)) * Math.PI * rCm * rCm +
+      (h - rCm) * Math.sqrt(Math.max(0, 2 * rCm * h - h * h));
+    return (areaCm2 * lengthM * 100) / 1000;
   }
 
-  function calcDailyRect(hCm) {
-    return Math.max(0, 1.5 * 2.42 * hCm / 100 * 1000);
+  function periodFactor(days) {
+    const d = Math.max(1, days || 31);
+    if (period === 'daily') return 1 / d;
+    if (period === 'yearly') return 12;
+    return 1;
   }
 
-  const fmt = n => Math.round(Number(n) || 0).toLocaleString('en-US');
-  const kgToMetricTon = kg => (Number(kg) || 0) / 1000;
-
-  function setText(id, text) {
-    const el = document.getElementById(id);
-    if (el) el.textContent = text;
+  function setLiquidBar(rectId, boxY, boxH, fillPct) {
+    const rect = document.getElementById(rectId);
+    if (!rect) return;
+    const pct = Math.max(0, Math.min(100, fillPct));
+    const h = (pct / 100) * boxH;
+    rect.setAttribute('height', h.toFixed(1));
+    rect.setAttribute('y', (boxY + boxH - h).toFixed(1));
   }
 
-  function setSaveStatus(text) {
-    setText('saveStatus', text);
-  }
+  window.setPeriod = function (p) {
+    period = p;
+    document.querySelectorAll('.btn[data-period]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.period === p);
+    });
+    const labels = {
+      daily: 'العرض الحالي: يومي (متوسط)',
+      monthly: 'العرض الحالي: شهري (الأساس)',
+      yearly: 'العرض الحالي: سنوي (تقديري ×12)'
+    };
+    document.getElementById('periodBadge').textContent = labels[p] || labels.monthly;
+    calc();
+  };
 
-  function val(id) {
-    const el = document.getElementById(id);
-    return el ? (+el.value || 0) : 0;
-  }
+  window.togglePlay = function () {
+    isPlaying = !isPlaying;
+    document.getElementById('app').classList.toggle('paused', !isPlaying);
+    document.getElementById('playBtn').textContent = isPlaying ? '⏸ إيقاف الحركة' : '▶ تشغيل الحركة';
+  };
 
-  function setLiq(id, yBase, maxH, pct) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const safePct = Number.isFinite(pct) ? Math.max(0, Math.min(1, pct)) : 0;
-    const h = Math.max(2, Math.min(maxH, maxH * safePct));
-    el.setAttribute('y', yBase + (maxH - h));
-    el.setAttribute('height', h);
-  }
+  window.saveValues = function () {
+    const data = {};
+    INPUT_IDS.forEach((id) => { data[id] = val(id); });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    document.getElementById('saveStatus').textContent = 'تم الحفظ محلياً';
+  };
 
-  function renderTankTable(tankRows) {
-    const tbody = document.getElementById('tankTableBody');
-    if (!tbody) return;
-    tbody.innerHTML = tankRows.map(([name, cap, prevL, currL]) => {
-      const pct = cap > 0 ? Math.min(100, Math.max(0, (currL / cap) * 100)) : 0;
-      return (
-        '<tr>' +
-          `<td>${name}</td>` +
-          `<td>${fmt(cap)}</td>` +
-          `<td>${fmt(prevL)}</td>` +
-          `<td>${fmt(currL)}</td>` +
-          `<td><div class="bar-wrap"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div><small>${pct.toFixed(1)}%</small></td>` +
-        '</tr>'
-      );
-    }).join('');
-  }
-
-  function calc() {
-    const days = Math.max(1, val('daysInMonth'));
-    const factor = currentPeriod === 'daily' ? (1 / days) : (currentPeriod === 'yearly' ? 12 : 1);
-    const periodLabel = currentPeriod === 'daily' ? 'يومي (متوسط)' : (currentPeriod === 'yearly' ? 'سنوي (×12)' : 'شهري (الأساس)');
-    setText('periodBadge', `العرض الحالي: ${periodLabel}`);
-
-    const recL = Math.max(0, val('mRecCurr') - val('mRecPrev'));
-    const boilerMonthly = Math.max(0, val('mDailyCurr') - val('mDailyPrev'));
-    const forkMonthly = Math.max(0, val('mForkCurr') - val('mForkPrev'));
-    const adjL = val('adjLiters');
-    const price = val('pricePerL');
-
-    const waterMonthly = Math.max(0, val('wCurr') - val('wPrev'));
-    const steamKgMonthly = Math.max(0, val('sCurr') - val('sPrev'));
-    const steamTonMonthly = kgToMetricTon(steamKgMonthly);
-
-    const prodMonthly = Math.max(0, val('prodTons'));
-    const lhv = Math.max(1, val('lhvVal'));
-    const dh = Math.max(1, val('deltaH'));
-
-    const boilerScaled = boilerMonthly * factor;
-    const forkScaled = forkMonthly * factor;
-    const recScaled = recL * factor;
-    const waterScaled = waterMonthly * factor;
-    const steamKgScaled = steamKgMonthly * factor;
-    const steamTonScaled = kgToMetricTon(steamKgScaled);
-    const prodScaled = prodMonthly * factor;
-    const totalConsScaled = boilerScaled + forkScaled + (currentPeriod === 'monthly' ? adjL : adjL * factor);
-
-    const lPerTonSteam = steamTonMonthly > 0 ? (boilerMonthly / steamTonMonthly) : 0;
-    const lPerTonProd = prodMonthly > 0 ? ((boilerMonthly + forkMonthly + adjL) / prodMonthly) : 0;
-    const swRatio = waterMonthly > 0 ? (steamTonMonthly / waterMonthly) * 100 : 0;
-    const eff = boilerMonthly > 0 ? Math.min(100, (steamKgMonthly * dh) / (boilerMonthly * 0.84 * lhv) * 100) : 0;
-
-    const t1Cap = calcHorizCyl(220, 2.2, 6.2);
-    const t2Cap = calcHorizCyl(220, 2.2, 6.2);
-    const t3Cap = calcHorizCyl(220, 2.2, 6.2);
-    const tdCap = calcDailyRect(180);
-
-    const t1PrevL = calcHorizCyl(val('t1Prev'), 2.2, 6.2);
-    const t1CurrL = calcHorizCyl(val('t1Curr'), 2.2, 6.2);
-    const t2PrevL = calcHorizCyl(val('t2Prev'), 2.2, 6.2);
-    const t2CurrL = calcHorizCyl(val('t2Curr'), 2.2, 6.2);
-    const t3PrevL = calcHorizCyl(val('t3Prev'), 2.2, 6.2);
-    const t3CurrL = calcHorizCyl(val('t3Curr'), 2.2, 6.2);
-    const tdPrevL = calcDailyRect(val('tdPrev'));
-    const tdCurrL = calcDailyRect(val('tdCurr'));
-
-    const stockDelta = (t1CurrL - t1PrevL) + (t2CurrL - t2PrevL) + (t3CurrL - t3PrevL) + (tdCurrL - tdPrevL);
-    const varianceMonthly = (recL - boilerMonthly - forkMonthly - adjL) - stockDelta;
-    const varianceScaled = varianceMonthly * factor;
-    const varCost = varianceScaled * price;
-    const varPct = recL > 0 ? (varianceMonthly / recL) * 100 : 0;
-
-    setText('steamWaterRes', `نسبة البخار/الماء: ${swRatio.toFixed(1)}% | البخار: ${fmt(steamKgScaled)} kg (${steamTonScaled.toFixed(2)} t)`);
-    setText('kBoilerL', `${fmt(boilerScaled)} L`);
-    setText('kTotalCons', `الإجمالي مع الرفاعات والتسوية: ${fmt(totalConsScaled)} L`);
-    setText('kLperTonSteam', `${lPerTonSteam.toFixed(2)} L/t`);
-    setText('kSteamCons', `كمية البخار: ${fmt(steamKgScaled)} kg (${steamTonScaled.toFixed(2)} t)`);
-    setText('kEfficiency', `${eff.toFixed(1)}%`);
-    setText('kLperTonProd', `${lPerTonProd.toFixed(2)} L/t`);
-    setText('kProdSub', `من إجمالي إنتاج ${fmt(prodScaled)} طن`);
-    setText('kVariance', `${fmt(varianceScaled)} L`);
-    setText('kVarCost', `${fmt(varCost)} ريال | ${varPct.toFixed(2)}%`);
-    setText('flowBadge', `الاستلام: ${fmt(recScaled)} L | الغلاية: ${fmt(boilerScaled)} L`);
-
-    setText('svgRecTxt', `${fmt(recScaled)} L`);
-    setText('svgForkTxt', `${fmt(forkScaled)} L`);
-    setText('svgBoilerTxt', `${fmt(boilerScaled)} L`);
-    setText('svgSteamTxt', `بخار: ${fmt(steamKgScaled)} kg (${steamTonScaled.toFixed(2)} t)`);
-    setText('svgWaterTxt', `ماء: ${fmt(waterScaled)} م³`);
-
-    setText('t1Txt', `${fmt(t1CurrL)} L`);
-    setText('t2Txt', `${fmt(t2CurrL)} L`);
-    setText('t3Txt', `${fmt(t3CurrL)} L`);
-    setText('tdTxt', `${fmt(tdCurrL)} L`);
-
-    setLiq('t1Liq', 35, 52, t1Cap ? t1CurrL / t1Cap : 0);
-    setLiq('t2Liq', 98, 52, t2Cap ? t2CurrL / t2Cap : 0);
-    setLiq('t3Liq', 162, 52, t3Cap ? t3CurrL / t3Cap : 0);
-    setLiq('tDayLiq', 130, 117, tdCap ? tdCurrL / tdCap : 0);
-
-    renderTankTable([
-      ['خزان (1) - Tank A', t1Cap, t1PrevL, t1CurrL],
-      ['خزان (2) - Tank B', t2Cap, t2PrevL, t2CurrL],
-      ['خزان (3) - Tank C', t3Cap, t3PrevL, t3CurrL],
-      ['الخزان اليومي', tdCap, tdPrevL, tdCurrL]
-    ]);
-  }
-
-  function saveValues() {
-    const values = {};
-    INPUT_IDS.forEach(id => {
+  window.resetDefaults = function () {
+    localStorage.removeItem(STORAGE_KEY);
+    INPUT_IDS.forEach((id) => {
       const el = document.getElementById(id);
-      if (el) values[id] = el.value;
+      if (el && DEFAULTS[id] !== undefined) el.value = DEFAULTS[id];
     });
-    const payload = { period: currentPeriod, savedAt: new Date().toISOString(), values };
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-      const time = new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' });
-      setSaveStatus(`تم الحفظ (${time})`);
-    } catch (err) {
-      setSaveStatus('تعذر الحفظ');
-    }
-  }
+    document.getElementById('saveStatus').textContent = 'افتراضي يناير 2026';
+    calc();
+  };
 
-  function loadValues() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const payload = JSON.parse(raw);
-      if (payload && payload.values) {
-        INPUT_IDS.forEach(id => {
-          const el = document.getElementById(id);
-          if (el && id in payload.values) el.value = payload.values[id];
-        });
-      }
-      if (payload && ['daily', 'monthly', 'yearly'].includes(payload.period)) {
-        currentPeriod = payload.period;
-      }
-      if (payload && payload.savedAt) {
-        setSaveStatus(`محفوظ (${new Date(payload.savedAt).toLocaleDateString('ar-SA')})`);
-      }
-    } catch (err) {
-      setSaveStatus('غير محفوظ');
-    }
-  }
-
-  function csvCell(v) {
-    return `"${String(v ?? '').replace(/"/g, '""')}"`;
-  }
-
-  function exportExcel() {
-    const now = new Date().toISOString();
-    const rows = [['القسم', 'البيان', 'القيمة', 'الوحدة', 'الفترة', 'تاريخ التصدير']];
-
-    INPUT_IDS.forEach(id => {
-      const el = document.getElementById(id);
-      const label = el?.closest('.field')?.querySelector('label')?.textContent?.trim() || id;
-      const unit = (id === 'sPrev' || id === 'sCurr') ? 'kg' : '';
-      rows.push(['المدخلات', label, el ? el.value : '', unit, currentPeriod, now]);
-    });
-
-    rows.push(['المؤشرات', document.getElementById('lblBoiler')?.textContent || '', document.getElementById('kBoilerL')?.textContent || '', 'L', currentPeriod, now]);
-    rows.push(['المؤشرات', 'لتر ديزل لكل طن بخار', document.getElementById('kLperTonSteam')?.textContent || '', 'L/t', currentPeriod, now]);
-    rows.push(['المؤشرات', 'كفاءة الغلاية الحرارية', document.getElementById('kEfficiency')?.textContent || '', '%', currentPeriod, now]);
-    rows.push(['المؤشرات', 'الاستهلاك لكل طن إنتاجي', document.getElementById('kLperTonProd')?.textContent || '', 'L/t', currentPeriod, now]);
-    rows.push(['المؤشرات', document.getElementById('lblVar')?.textContent || '', document.getElementById('kVariance')?.textContent || '', 'L', currentPeriod, now]);
-
-    document.querySelectorAll('#tankTableBody tr').forEach(tr => {
-      const tds = Array.from(tr.querySelectorAll('td')).map(td => td.innerText.replace(/\s+/g, ' ').trim());
-      if (tds.length >= 5) {
-        rows.push(['الخزانات', tds[0], `سعة:${tds[1]} | قبل:${tds[2]} | بعد:${tds[3]} | امتلاء:${tds[4]}`, 'L', currentPeriod, now]);
-      }
-    });
-
-    const csv = '\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+  window.exportExcel = function () {
+    const rows = [
+      ['البند', 'القيمة'],
+      ['الفترة', period],
+      ['استهلاك الغلايات (لتر)', document.getElementById('kBoilerL').textContent],
+      ['إجمالي المنصرف (لتر)', document.getElementById('kTotalCons').textContent],
+      ['لتر ديزل لكل طن بخار', document.getElementById('kLperTonSteam').textContent],
+      ['كفاءة الغلاية (%)', document.getElementById('kEfficiency').textContent],
+      ['الاستهلاك لكل طن إنتاجي', document.getElementById('kLperTonProd').textContent],
+      ['الفاقد / فارق الجرد', document.getElementById('kVariance').textContent]
+    ];
+    const csv = '\uFEFF' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `diesel-boiler-sim_${currentPeriod}_${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a);
+    a.download = `diesel_boiler_${period}.csv`;
     a.click();
-    document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    setSaveStatus('تم التصدير');
+  };
+
+  function loadSaved() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      INPUT_IDS.forEach((id) => {
+        if (data[id] !== undefined && document.getElementById(id)) {
+          document.getElementById(id).value = data[id];
+        }
+      });
+      document.getElementById('saveStatus').textContent = 'محفوظ';
+    } catch (_) {}
   }
 
-  function setPeriod(p) {
-    currentPeriod = p;
-    document.querySelectorAll('.btn[data-period]').forEach(b => b.classList.toggle('active', b.dataset.period === p));
-    const dur = p === 'daily' ? '1.35s' : (p === 'monthly' ? '0.85s' : '0.45s');
-    const u = document.getElementById('flowUnload');
-    const d = document.getElementById('flowToDaily');
-    const b = document.getElementById('flowToBoiler');
-    if (u) u.style.animationDuration = dur;
-    if (d) d.style.animationDuration = dur;
-    if (b) b.style.animationDuration = dur;
-    calc();
-  }
+  window.calc = function () {
+    const mRecPrev = val('mRecPrev'), mRecCurr = val('mRecCurr');
+    const mDailyPrev = val('mDailyPrev'), mDailyCurr = val('mDailyCurr');
+    const mForkPrev = val('mForkPrev'), mForkCurr = val('mForkCurr');
+    const adjLiters = val('adjLiters'), pricePerL = val('pricePerL');
 
-  function togglePlay() {
-    playing = !playing;
-    const app = document.getElementById('app');
-    if (app) app.classList.toggle('paused', !playing);
-    setText('playBtn', playing ? '⏸ إيقاف الحركة' : '▶ تشغيل الحركة');
-  }
+    const t1PrevL = horizCylLiters(val('t1Prev'), 2.8, 10.97);
+    const t1CurrL = horizCylLiters(val('t1Curr'), 2.8, 10.97);
+    const t2PrevL = horizCylLiters(val('t2Prev'), 2.8, 9.75);
+    const t2CurrL = horizCylLiters(val('t2Curr'), 2.8, 9.75);
+    const t3PrevL = horizCylLiters(val('t3Prev'), 3.0, 7.31);
+    const t3CurrL = horizCylLiters(val('t3Curr'), 3.0, 7.31);
+    const tdPrevL = (1.5 * 2.42 * val('tdPrev') / 100) * 1000;
+    const tdCurrL = (1.5 * 2.42 * val('tdCurr') / 100) * 1000;
 
-  function resetDefaults() {
-    const defaults = {
-      mRecPrev:5750650, mRecCurr:5852150, mDailyPrev:7571210, mDailyCurr:7649630,
-      mForkPrev:2294310, mForkCurr:2294310, adjLiters:220, pricePerL:560,
-      t1Prev:16, t1Curr:106, t2Prev:7, t2Curr:5.5, t3Prev:17, t3Curr:7, tdPrev:114, tdCurr:110,
-      wPrev:10000, wCurr:11150, sPrev:5000000, sCurr:6050000, prodTons:1500, daysInMonth:28, lhvVal:42700, deltaH:2600
-    };
-    for (const k in defaults) {
-      const el = document.getElementById(k);
-      if (el) el.value = defaults[k];
-    }
-    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
-    setSaveStatus('تمت الاستعادة');
-    calc();
-  }
+    const prevTanksTotal = t1PrevL + t2PrevL + t3PrevL + tdPrevL;
+    const currTanksTotal = t1CurrL + t2CurrL + t3CurrL + tdCurrL;
 
-  window.calc = calc;
-  window.setPeriod = setPeriod;
-  window.togglePlay = togglePlay;
-  window.saveValues = saveValues;
-  window.exportExcel = exportExcel;
-  window.resetDefaults = resetDefaults;
+    const recL = Math.max(0, mRecCurr - mRecPrev);
+    const dailyMeterL = Math.max(0, mDailyCurr - mDailyPrev);
+    const forkL = Math.max(0, mForkCurr - mForkPrev);
 
-  function init() {
-    loadValues();
-    setPeriod(currentPeriod);
-  }
+    // المنصرف الفعلي للغلايات (مطابق لـ I40 في الورقة 1)
+    const boilerActualL = Math.max(0, tdPrevL + dailyMeterL + adjLiters - tdCurrL);
+    const totalOutL = boilerActualL + forkL;
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
+    // الموازنة والفارق (مطابق لـ G44 في الورقة 1)
+    const availableL = prevTanksTotal + recL;
+    const bookEndL = availableL - totalOutL;
+    const varianceL = currTanksTotal - bookEndL;
+    const varianceCost = varianceL * pricePerL;
+    const variancePct = availableL > 0 ? (varianceL / availableL) * 100 : 0;
+
+    // الماء والبخار والإنتاج
+    const waterM3 = Math.max(0, val('wCurr') - val('wPrev'));
+    const steamKg = Math.max(0, val('sCurr') - val('sPrev'));
+    const steamTons = steamKg / 1000;
+    const waterToSteamRatio = waterM3 > 0 ? (steamTons / waterM3) * 100 : 0;
+
+    const prodTons = Math.max(0, val('prodTons'));
+    const days = Math.max(1, val('daysInMonth'));
+    const lhv = Math.max(1, val('lhvVal'));
+    const deltaH = Math.max(0, val('deltaH'));
+
+    const factor = periodFactor(days);
+    const pBoilerL = boilerActualL * factor;
+    const pTotalOutL = totalOutL * factor;
+    const pRecL = recL * factor;
+    const pForkL = forkL * factor;
+    const pSteamKg = steamKg * factor;
+    const pSteamTons = steamTons * factor;
+    const pWaterM3 = waterM3 * factor;
+    const pProdTons = prodTons * factor;
+    const pVarL = varianceL * factor;
+    const pVarCost = varianceCost * factor;
+
+    const lPerTonSteam = pSteamTons > 0 ? pBoilerL / pSteamTons : 0;
+    const fuelMassKg = pBoilerL * DIESEL_DENSITY;
+    const efficiencyPct = fuelMassKg > 0 ? ((pSteamKg * deltaH) / (fuelMassKg * lhv)) * 100 : 0;
+    const lPerTonProd = pProdTons > 0 ? pTotalOutL / pProdTons : 0;
+
+    // تحديث KPIs
+    document.getElementById('kBoilerL').textContent = `${fmt(pBoilerL, 0)} L`;
+    document.getElementById('kTotalCons').textContent = `الإجمالي مع الرفاعات والتسوية: ${fmt(pTotalOutL, 0)} L`;
+    document.getElementById('kLperTonSteam').textContent = `${fmt(lPerTonSteam, 2)} L/t`;
+    document.getElementById('kSteamCons').textContent = `كمية البخار: ${fmt(pSteamKg, 0)} kg (${fmt(pSteamTons, 2)} t)`;
+    document.getElementById('kEfficiency').textContent = `${fmt(efficiencyPct, 1)}%`;
+    document.getElementById('kLperTonProd').textContent = `${fmt(lPerTonProd, 2)} L/t`;
+    document.getElementById('kProdSub').textContent = `من إجمالي إنتاج ${fmt(pProdTons, 0)} طن`;
+    document.getElementById('kVariance').textContent = `${fmt(pVarL, 0)} L`;
+    document.getElementById('kVarCost').textContent = `${fmt(pVarCost, 0)} ريال | ${fmt(variancePct, 2)}%`;
+
+    document.getElementById('steamWaterRes').textContent =
+      `نسبة البخار/الماء: ${fmt(waterToSteamRatio, 1)}% | البخار: ${fmt(pSteamKg, 0)} kg (${fmt(pSteamTons, 2)} t)`;
+
+    // تحديث SVG
+    document.getElementById('flowBadge').textContent =
+      `الاستلام: ${fmt(pRecL, 0)} L | الغلاية: ${fmt(pBoilerL, 0)} L`;
+    document.getElementById('svgRecTxt').textContent = `${fmt(pRecL, 0)} L`;
+    document.getElementById('svgForkTxt').textContent = `${fmt(pForkL, 0)} L`;
+    document.getElementById('svgBoilerTxt').textContent = `${fmt(pBoilerL, 0)} L`;
+    document.getElementById('svgSteamTxt').textContent = `بخار: ${fmt(pSteamKg, 0)} kg (${fmt(pSteamTons, 2)} t)`;
+    document.getElementById('svgWaterTxt').textContent = `ماء: ${fmt(pWaterM3, 0)} م³`;
+
+    const tanks = [
+      { id: 't1', name: 'Tank A - خزان (1)', cap: TANK_CAPS.t1, prev: t1PrevL, curr: t1CurrL, txtId: 't1Txt', liqId: 't1Liq', y: 35, h: 54 },
+      { id: 't2', name: 'Tank B - خزان (2)', cap: TANK_CAPS.t2, prev: t2PrevL, curr: t2CurrL, txtId: 't2Txt', liqId: 't2Liq', y: 98, h: 54 },
+      { id: 't3', name: 'Tank C - خزان (3)', cap: TANK_CAPS.t3, prev: t3PrevL, curr: t3CurrL, txtId: 't3Txt', liqId: 't3Liq', y: 162, h: 54 },
+      { id: 'td', name: 'Tank Daily - الخزان اليومي', cap: TANK_CAPS.td, prev: tdPrevL, curr: tdCurrL, txtId: 'tdTxt', liqId: 'tDayLiq', y: 130, h: 120 }
+    ];
+
+    const tbody = document.getElementById('tankTableBody');
+    tbody.innerHTML = '';
+
+    tanks.forEach((t) => {
+      const pct = t.cap > 0 ? (t.curr / t.cap) * 100 : 0;
+      document.getElementById(t.txtId).textContent = `${fmt(t.curr, 0)} L`;
+      setLiquidBar(t.liqId, t.y, t.h, pct);
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${t.name}</td>
+        <td>${fmt(t.cap, 0)}</td>
+        <td>${fmt(t.prev, 0)}</td>
+        <td>${fmt(t.curr, 0)}</td>
+        <td>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div class="bar-wrap"><div class="bar-fill" style="width:${Math.min(100, Math.max(0, pct)).toFixed(1)}%"></div></div>
+            <span style="min-width:52px;text-align:left;">${fmt(pct, 1)}%</span>
+          </div>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+  };
+
+  loadSaved();
+  calc();
 })();
 </script>
 </body>
