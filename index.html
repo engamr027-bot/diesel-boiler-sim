@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>محاكاة وحاسبة استهلاك الديزل والغلايات - يومي شهري سنوي</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
+  body { background: #090d16; color: #e2e8f0; padding: 14px; min-height: 100vh; }
+  .container { max-width: 1340px; margin: 0 auto; }
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    background: linear-gradient(135deg, #161f33, #090d16);
+    border: 1px solid #283548; border-radius: 14px; padding: 14px 20px; margin-bottom: 14px; gap: 10px;
+  }
+  header h1 { font-size: 1.22rem; color: #f8fafc; }
+  header p { font-size: 0.82rem; color: #94a3b8; margin-top: 3px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .btn {
+    background: #161f33; color: #cbd5e1; border: 1px solid #3b4d6b; padding: 8px 14px;
+    border-radius: 8px; cursor: pointer; font-size: 0.86rem; font-weight: 700; transition: 0.2s;
+  }
+  .btn:hover { background: #26354d; color: #fff; }
+  .btn.active { background: linear-gradient(135deg, #f43f5e, #e11d48); color: #fff; border-color: #fb7185; }
+  .btn-play { background: #0ea5e9; color: #090d16; border-color: #0ea5e9; }
+  .btn-reset { background: #334155; color: #e2e8f0; }
+
+  .card {
+    background: #111827; border: 1px solid #283548; border-radius: 14px;
+    padding: 14px 16px; margin-bottom: 14px;
+  }
+  .card-title {
+    font-size: 1rem; color: #f8fafc; margin-bottom: 12px;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  }
+  .badge {
+    font-size: 0.76rem; padding: 3px 10px; border-radius: 99px;
+    background: rgba(244, 63, 94, 0.15); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.35);
+  }
+  .inputs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(295px, 1fr)); gap: 12px; }
+  .input-box { background: #090d16; border: 1px solid #283548; border-radius: 10px; padding: 12px; }
+  .input-box h3 { font-size: 0.88rem; color: #38bdf8; margin-bottom: 8px; border-bottom: 1px solid #1e293b; padding-bottom: 5px; }
+  .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px; }
+  .field label { display: block; font-size: 0.73rem; color: #94a3b8; margin-bottom: 3px; }
+  .field input {
+    width: 100%; background: #111827; color: #f8fafc; border: 1px solid #3b4d6b;
+    border-radius: 6px; padding: 6px 8px; font-size: 0.85rem; text-align: center; outline: none;
+  }
+  .field input:focus { border-color: #f43f5e; }
+  .mini-res { font-size: 0.75rem; color: #fbbf24; margin-top: 4px; text-align: left; font-weight: 600; }
+
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .kpi {
+    background: #111827; border: 1px solid #283548; border-radius: 12px; padding: 12px 14px;
+    position: relative; overflow: hidden;
+  }
+  .kpi::before { content: ""; position: absolute; top: 0; right: 0; width: 4px; height: 100%; background: #f43f5e; }
+  .kpi.blue::before { background: #38bdf8; }
+  .kpi.green::before { background: #10b981; }
+  .kpi.red::before { background: #ef4444; }
+  .kpi.purple::before { background: #a855f7; }
+  .kpi-label { font-size: 0.77rem; color: #94a3b8; }
+  .kpi-val { font-size: 1.32rem; font-weight: 700; color: #f8fafc; margin: 4px 0; }
+  .kpi-sub { font-size: 0.74rem; color: #64748b; }
+
+  svg { width: 100%; height: auto; display: block; background: #05070c; border-radius: 10px; border: 1px solid #1e293b; }
+  .pipe-base { fill: none; stroke: #3f1520; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
+  .pipe-anim {
+    fill: none; stroke: #ff2a55; stroke-width: 4; stroke-dasharray: 14 10;
+    stroke-linecap: round; stroke-linejoin: round; animation: dashFlow 0.9s linear infinite;
+  }
+  .pipe-anim.fork { stroke: #f59e0b; animation-duration: 1.5s; }
+  .pipe-anim.steam { stroke: #38bdf8; animation-duration: 0.7s; }
+  .paused .pipe-anim, .paused .spin, .paused .flame { animation-play-state: paused !important; }
+  @keyframes dashFlow { from { stroke-dashoffset: 48; } to { stroke-dashoffset: 0; } }
+  .spin { transform-box: fill-box; transform-origin: center; animation: spin 1.5s linear infinite; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  .flame { transform-box: fill-box; transform-origin: center bottom; animation: flicker 0.5s ease-in-out infinite alternate; }
+  @keyframes flicker { from { transform: scaleY(0.9) scaleX(0.95); opacity: 0.85; } to { transform: scaleY(1.12) scaleX(1.05); opacity: 1; } }
+  .liquid-rect { transition: y 0.6s ease, height 0.6s ease; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid #283548; text-align: center; }
+  th { background: #090d16; color: #94a3b8; }
+  .pos { color: #10b981; font-weight: 700; }
+  .neg { color: #ef4444; font-weight: 700; }
+  .bar-wrap { width: 100%; height: 9px; background: #090d16; border-radius: 99px; overflow: hidden; }
+  .bar-fill { height: 100%; background: linear-gradient(90deg, #f43f5e, #fb7185); border-radius: 99px; transition: width 0.5s ease; }
+</style>
+</head>
+<body>
+<div class="container" id="app">
+  <header>
+    <div>
+      <h1>محاكاة وحاسبة استهلاك الديزل والغلايات</h1>
+      <p>مطابق لمسارات الرسم في ملف PDF ومعادلات جرد الديزل (يومي / شهري / سنوي)</p>
+    </div>
+    <div class="controls">
+      <button class="btn" data-period="daily" onclick="setPeriod('daily')">يومي</button>
+      <button class="btn active" data-period="monthly" onclick="setPeriod('monthly')">شهري</button>
+      <button class="btn" data-period="yearly" onclick="setPeriod('yearly')">سنوي</button>
+      <button class="btn btn-play" id="playBtn" onclick="togglePlay()">⏸ إيقاف الحركة</button>
+      <button class="btn btn-reset" onclick="resetDefaults()">↺ استعادة فبراير 2026</button>
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="card-title">
+      <span>لوحة إدخال القراءات (تحديث فوري لجميع الحسابات والمخطط)</span>
+      <span class="badge" id="periodBadge">العرض الحالي: شهري (الأساس)</span>
+    </div>
+    <div class="inputs-grid">
+      <div class="input-box">
+        <h3>1) عدادات الديزل</h3>
+        <div class="row-2">
+          <div class="field"><label>تفريغ القاطرة (سابق)</label><input type="number" id="mRecPrev" value="5750650" oninput="calc()"></div>
+          <div class="field"><label>تفريغ القاطرة (حالي)</label><input type="number" id="mRecCurr" value="5852150" oninput="calc()"></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label>قبل الخزان اليومي (سابق)</label><input type="number" id="mDailyPrev" value="7571210" oninput="calc()"></div>
+          <div class="field"><label>قبل الخزان اليومي (حالي)</label><input type="number" id="mDailyCurr" value="7649630" oninput="calc()"></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label>تعبئة الرفاعات (سابق)</label><input type="number" id="mForkPrev" value="2294310" oninput="calc()"></div>
+          <div class="field"><label>تعبئة الرفاعات (حالي)</label><input type="number" id="mForkCurr" value="2294310" oninput="calc()"></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label>تسوية عداد (لتر)</label><input type="number" id="adjLiters" value="220" oninput="calc()"></div>
+          <div class="field"><label>سعر اللتر (ريال)</label><input type="number" id="pricePerL" value="560" oninput="calc()"></div>
+        </div>
+      </div>
+
+      <div class="input-box">
+        <h3>2) ارتفاع الخزانات قبل وبعد (cm)</h3>
+        <div class="row-2">
+          <div class="field"><label>خزان (1) قبل (cm)</label><input type="number" step="0.1" id="t1Prev" value="16" oninput="calc()"></div>
+          <div class="field"><label>خزان (1) بعد (cm)</label><input type="number" step="0.1" id="t1Curr" value="106" oninput="calc()"></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label>خزان (2) قبل (cm)</label><input type="number" step="0.1" id="t2Prev" value="7" oninput="calc()"></div>
+          <div class="field"><label>خزان (2) بعد (cm)</label><input type="number" step="0.1" id="t2Curr" value="5.5" oninput="calc()"></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label>خزان (3) قبل (cm)</label><input type="number" step="0.1" id="t3Prev" value="17" oninput="calc()"></div>
+          <div class="field"><label>خزان (3) بعد (cm)</label><input type="number" step="0.1" id="t3Curr" value="7" oninput="calc()"></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label>الخزان اليومي قبل (cm)</label><input type="number" step="0.1" id="tdPrev" value="114" oninput="calc()"></div>
+          <div class="field"><label>الخزان اليومي بعد (cm)</label><input type="number" step="0.1" id="tdCurr" value="110" oninput="calc()"></div>
+        </div>
+      </div>
+
+      <div class="input-box">
+        <h3>3) الماء والبخار والإنتاج (قوانين الغلايات)</h3>
+        <div class="row-2">
+          <div class="field"><label>عداد الماء السابق (م³)</label><input type="number" step="0.1" id="wPrev" value="10000" oninput="calc()"></div>
+          <div class="field"><label>عداد الماء الحالي (م³)</label><input type="number" step="0.1" id="wCurr" value="11150" oninput="calc()"></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label>عداد البخار السابق (طن)</label><input type="number" step="0.1" id="sPrev" value="5000" oninput="calc()"></div>
+          <div class="field"><label>عداد البخار الحالي (طن)</label><input type="number" step="0.1" id="sCurr" value="6050" oninput="calc()"></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label>كمية الإنتاج (طن منتج)</label><input type="number" step="0.1" id="prodTons" value="1500" oninput="calc()"></div>
+          <div class="field"><label>أيام الشهر (للمتوسط اليومي)</label><input type="number" id="daysInMonth" value="28" oninput="calc()"></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label>القيمة الحرارية (kJ/kg)</label><input type="number" id="lhvVal" value="42700" oninput="calc()"></div>
+          <div class="field"><label>Δh البخار (kJ/kg)</label><input type="number" id="deltaH" value="2600" oninput="calc()"></div>
+        </div>
+        <div class="mini-res" id="steamWaterRes">نسبة البخار/الماء: 91.3%</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label" id="lblBoiler">المنصرف الفعلي للغلايات</div>
+      <div class="kpi-val" id="kBoilerL">78,565 L</div>
+      <div class="kpi-sub" id="kTotalCons">الإجمالي مع الرفاعات والتسوية: 78,785 L</div>
+    </div>
+    <div class="kpi blue">
+      <div class="kpi-label">لتر ديزل لكل طن بخار</div>
+      <div class="kpi-val" id="kLperTonSteam">74.82 L/t</div>
+      <div class="kpi-sub" id="kSteamCons">كمية البخار: 1,050 طن</div>
+    </div>
+    <div class="kpi green">
+      <div class="kpi-label">كفاءة الغلاية الحرارية (%)</div>
+      <div class="kpi-val" id="kEfficiency">96.9%</div>
+      <div class="kpi-sub">تقديرية (غير موجودة في ملف الإكسل)</div>
+    </div>
+    <div class="kpi purple">
+      <div class="kpi-label">الاستهلاك لكل طن إنتاجي</div>
+      <div class="kpi-val" id="kLperTonProd">52.52 L/t</div>
+      <div class="kpi-sub" id="kProdSub">من إجمالي إنتاج 1,500 طن</div>
+    </div>
+    <div class="kpi red">
+      <div class="kpi-label" id="lblVar">الفاقد / فارق الجرد</div>
+      <div class="kpi-val" id="kVariance">-1,939 L</div>
+      <div class="kpi-sub" id="kVarCost">-1,085,582 ريال | -1.78%</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <span>الرسم التفاعلي (مطابق لخطوات ومسارات ملف PDF)</span>
+      <span class="badge" id="flowBadge">الاستلام: 101,500 L | الغلاية: 78,565 L</span>
+    </div>
+    <svg viewBox="0 0 1240 420" xmlns="http://www.w3.org/2000/svg">
+      <path class="pipe-base" d="M 1180 120 L 1090 120 L 1030 120 L 960 120 L 960 65 L 870 65 M 960 120 L 870 120 M 960 120 L 960 190 L 870 190" />
+      <path class="pipe-anim" id="flowUnload" d="M 1180 120 L 1090 120 L 1030 120 L 960 120 L 960 65 L 870 65 M 960 120 L 870 120 M 960 120 L 960 190 L 870 190" />
+
+      <rect x="1115" y="88" width="105" height="64" rx="8" fill="#111827" stroke="#ff2a55" stroke-width="2"/>
+      <text x="1167" y="114" fill="#fff" font-size="12" text-anchor="middle" font-weight="bold">قاطرة تفريغ</text>
+      <text x="1167" y="135" fill="#fda4af" font-size="11" text-anchor="middle" id="svgRecTxt">101,500 L</text>
+
+      <g transform="translate(1062, 120)">
+        <circle cx="0" cy="0" r="18" fill="#111827" stroke="#ff2a55" stroke-width="2"/>
+        <g class="spin"><line x1="-10" y1="0" x2="10" y2="0" stroke="#fb7185" stroke-width="2.5"/><line x1="0" y1="-10" x2="0" y2="10" stroke="#fb7185" stroke-width="2.5"/></g>
+        <text x="0" y="34" fill="#fda4af" font-size="10" text-anchor="middle">مضخة تفريغ</text>
+      </g>
+
+      <rect x="985" y="100" width="44" height="40" rx="5" fill="#111827" stroke="#38bdf8" stroke-width="2"/>
+      <text x="1007" y="124" fill="#38bdf8" font-size="11" text-anchor="middle" font-weight="bold">Meter</text>
+      <text x="1007" y="92" fill="#94a3b8" font-size="10" text-anchor="middle">عداد التفريغ</text>
+
+      <g>
+        <rect x="740" y="35" width="130" height="54" rx="7" fill="#111827" stroke="#ff2a55" stroke-width="2"/>
+        <rect class="liquid-rect" id="t1Liq" x="742" y="68" width="126" height="19" rx="5" fill="#e11d48" opacity="0.85"/>
+        <text x="805" y="56" fill="#fff" font-size="11" text-anchor="middle" font-weight="bold">Tank A (خزان 1)</text>
+        <text x="805" y="76" fill="#ffe4e6" font-size="10" text-anchor="middle" id="t1Txt">23,434 L</text>
+      </g>
+      <g>
+        <rect x="740" y="98" width="130" height="54" rx="7" fill="#111827" stroke="#ff2a55" stroke-width="2"/>
+        <rect class="liquid-rect" id="t2Liq" x="742" y="147" width="126" height="3" rx="2" fill="#e11d48" opacity="0.85"/>
+        <text x="805" y="119" fill="#fff" font-size="11" text-anchor="middle" font-weight="bold">Tank B (خزان 2)</text>
+        <text x="805" y="139" fill="#ffe4e6" font-size="10" text-anchor="middle" id="t2Txt">279 L</text>
+      </g>
+      <g>
+        <rect x="740" y="162" width="130" height="54" rx="7" fill="#111827" stroke="#ff2a55" stroke-width="2"/>
+        <rect class="liquid-rect" id="t3Liq" x="742" y="211" width="126" height="3" rx="2" fill="#e11d48" opacity="0.85"/>
+        <text x="805" y="183" fill="#fff" font-size="11" text-anchor="middle" font-weight="bold">Tank C (خزان 3)</text>
+        <text x="805" y="203" fill="#ffe4e6" font-size="10" text-anchor="middle" id="t3Txt">310 L</text>
+      </g>
+
+      <path class="pipe-base" d="M 740 190 L 685 190 L 685 335 L 760 335" />
+      <path class="pipe-anim fork" d="M 740 190 L 685 190 L 685 335 L 760 335" />
+      <rect x="760" y="312" width="135" height="46" rx="8" fill="#111827" stroke="#f59e0b" stroke-width="2"/>
+      <text x="827" y="332" fill="#fbbf24" font-size="11" text-anchor="middle" font-weight="bold">عداد الرفاعات</text>
+      <text x="827" y="349" fill="#fde68a" font-size="10" text-anchor="middle" id="svgForkTxt">0 L</text>
+
+      <path class="pipe-base" d="M 740 65 L 685 65 L 685 190 L 610 190 L 535 190 L 455 190 L 395 190" />
+      <path class="pipe-anim" id="flowToDaily" d="M 740 65 L 685 65 L 685 190 L 610 190 L 535 190 L 455 190 L 395 190" />
+
+      <g transform="translate(610, 190)">
+        <circle cx="0" cy="0" r="18" fill="#111827" stroke="#ff2a55" stroke-width="2"/>
+        <g class="spin"><line x1="-10" y1="0" x2="10" y2="0" stroke="#fb7185" stroke-width="2.5"/><line x1="0" y1="-10" x2="0" y2="10" stroke="#fb7185" stroke-width="2.5"/></g>
+        <text x="0" y="34" fill="#fda4af" font-size="10" text-anchor="middle">مضخة التغذية</text>
+      </g>
+
+      <rect x="515" y="170" width="46" height="40" rx="5" fill="#111827" stroke="#38bdf8" stroke-width="2"/>
+      <text x="538" y="194" fill="#38bdf8" font-size="11" text-anchor="middle" font-weight="bold">Meter</text>
+      <text x="538" y="162" fill="#94a3b8" font-size="10" text-anchor="middle">عداد الدخول</text>
+
+      <g transform="translate(455, 190)">
+        <line x1="-11" y1="-11" x2="11" y2="11" stroke="#facc15" stroke-width="3.5"/>
+        <line x1="11" y1="-11" x2="-11" y2="11" stroke="#facc15" stroke-width="3.5"/>
+        <text x="0" y="-18" fill="#fde047" font-size="10" text-anchor="middle">Valve</text>
+      </g>
+
+      <g>
+        <rect x="275" y="130" width="120" height="120" rx="10" fill="#111827" stroke="#ff2a55" stroke-width="2.5"/>
+        <rect class="liquid-rect" id="tDayLiq" x="278" y="188" width="114" height="59" rx="6" fill="#e11d48" opacity="0.85"/>
+        <text x="335" y="154" fill="#fff" font-size="12" text-anchor="middle" font-weight="bold">Tank Daily</text>
+        <text x="335" y="172" fill="#fda4af" font-size="10" text-anchor="middle">خزان يومي حلويات</text>
+        <text x="335" y="232" fill="#fff" font-size="11" text-anchor="middle" font-weight="bold" id="tdTxt">3,993 L</text>
+      </g>
+
+      <path class="pipe-base" d="M 275 190 L 215 190 L 160 190" />
+      <path class="pipe-anim" id="flowToBoiler" d="M 275 190 L 215 190 L 160 190" />
+
+      <g transform="translate(215, 190)">
+        <circle cx="0" cy="0" r="16" fill="#111827" stroke="#ff2a55" stroke-width="2"/>
+        <g class="spin"><line x1="-9" y1="0" x2="9" y2="0" stroke="#fb7185" stroke-width="2.5"/><line x1="0" y1="-9" x2="0" y2="9" stroke="#fb7185" stroke-width="2.5"/></g>
+      </g>
+
+      <g>
+        <rect x="42" y="100" width="118" height="210" rx="12" fill="#111827" stroke="#ff2a55" stroke-width="2.5"/>
+        <path class="flame" d="M 101 255 Q 76 218 101 178 Q 126 218 101 255 Z" fill="#f97316"/>
+        <path class="flame" d="M 101 250 Q 88 226 101 200 Q 114 226 101 250 Z" fill="#fde047"/>
+        <text x="101" y="128" fill="#fff" font-size="14" text-anchor="middle" font-weight="bold">Boiler</text>
+        <text x="101" y="285" fill="#fda4af" font-size="11" text-anchor="middle" id="svgBoilerTxt">78,565 L</text>
+      </g>
+
+      <path class="pipe-base" d="M 101 40 L 101 100 M 101 310 L 101 370" />
+      <path class="pipe-anim steam" d="M 101 100 L 101 40 M 101 370 L 101 310" />
+      <text x="101" y="28" fill="#38bdf8" font-size="12" text-anchor="middle" font-weight="bold" id="svgSteamTxt">بخار: 1,050 طن</text>
+      <text x="101" y="392" fill="#38bdf8" font-size="12" text-anchor="middle" font-weight="bold" id="svgWaterTxt">ماء: 1,150 م³</text>
+    </svg>
+  </div>
+
+  <div class="card">
+    <div class="card-title"><span>ملخص الجرد والأرصدة (مطابق لجدول الإكسل)</span></div>
+    <table>
+      <thead>
+        <tr>
+          <th>الخزان</th>
+          <th>السعة الإجمالية (لتر)</th>
+          <th>رصيد قبل (لتر)</th>
+          <th>رصيد بعد (لتر)</th>
+          <th>نسبة الامتلاء الحالية</th>
+        </tr>
+      </thead>
+      <tbody id="tankTableBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+let currentPeriod = 'monthly';
+let playing = true;
+
+function calcHorizCyl(hCm, diamM, lenM) {
+  const R = (diamM / 2) * 100;
+  const h = Math.max(0, Math.min(hCm, 2 * R));
+  if (h === 0) return 0;
+  const part1 = (0.5 + (1 / 180) * Math.asin((h - R) / R) * (180 / Math.PI)) * Math.PI * R * R;
+  const part2 = (h - R) * Math.sqrt(Math.max(0, (2 * R * h) - (h * h)));
+  return (part1 + part2) * lenM * 100 / 1000;
+}
+function calcDailyRect(hCm) {
+  return Math.max(0, 1.5 * 2.42 * hCm / 100 * 1000);
+}
+const fmt = n => Math.round(n).toLocaleString('en-US');
+
+function setPeriod(p) {
+  currentPeriod = p;
+  document.querySelectorAll('.btn[data-period]').forEach(b => b.classList.toggle('active', b.dataset.period === p));
+  const dur = p === 'daily' ? '1.35s' : (p === 'monthly' ? '0.85s' : '0.4s');
+  document.getElementById('flowUnload').style.animationDuration = (p === 'daily' ? '1.8s' : (p === 'monthly' ? '1.2s' : '0.6s'));
+  document.getElementById('flowToDaily').style.animationDuration = dur;
+  document.getElementById('flowToBoiler').style.animationDuration = dur;
+  calc();
+}
+
+function calc() {
+  const days = Math.max(1, +document.getElementById('daysInMonth').value || 28);
+  const factor = currentPeriod === 'daily' ? (1 / days) : (currentPeriod === 'yearly' ? 12 : 1);
+  const periodLabel = currentPeriod === 'daily' ? 'يومي (متوسط)' : (currentPeriod === 'yearly' ? 'سنوي (×12)' : 'شهري (الأساس)');
+
+  const recL = (+document.getElementById('mRecCurr').value || 0) - (+document.getElementById('mRecPrev').value || 0);
+  const dailyMeterL = (+document.getElementById('mDailyCurr').value || 0) - (+document.getElementById('mDailyPrev').value || 0);
+  const forkL = (+document.getElementById('mForkCurr').value || 0) - (+document.getElementById('mForkPrev').value || 0);
+  const adjL = +document.getElementById('adjLiters').value || 0;
+  const price = +document.getElementById('pricePerL').value || 0;
+
+  const t1P = calcHorizCyl(+document.getElementById('t1Prev').value || 0, 2.8, 10.97);
+  const t1C = calcHorizCyl(+document.getElementById('t1Curr').value || 0, 2.8, 10.97);
+  const t2P = calcHorizCyl(+document.getElementById('t2Prev').value || 0, 2.8, 9.75);
+  const t2C = calcHorizCyl(+document.getElementById('t2Curr').value || 0, 2.8, 9.75);
+  const t3P = calcHorizCyl(+document.getElementById('t3Prev').value || 0, 3.0, 7.31);
+  const t3C = calcHorizCyl(+document.getElementById('t3Curr').value || 0, 3.0, 7.31);
+  const tdP = calcDailyRect(+document.getElementById('tdPrev').value || 0);
+  const tdC = calcDailyRect(+document.getElementById('tdCurr').value || 0);
+
+  const prevTotal = t1P + t2P + t3P + tdP;
+  const currTotal = t1C + t2C + t3C + tdC;
+
+  const boilerMonthly = tdP + dailyMeterL - tdC;
+  const totalConsMonthly = boilerMonthly + forkL + adjL;
+  const availableMonthly = prevTotal + recL;
+  const bookBalMonthly = availableMonthly - totalConsMonthly;
+  const varianceMonthly = currTotal - bookBalMonthly;
+  const varPct = availableMonthly > 0 ? (varianceMonthly / availableMonthly) * 100 : 0;
+
+  const wMonthly = Math.max(0, (+document.getElementById('wCurr').value || 0) - (+document.getElementById('wPrev').value || 0));
+  const sMonthly = Math.max(0, (+document.getElementById('sCurr').value || 0) - (+document.getElementById('sPrev').value || 0));
+  const prodMonthly = Math.max(0, +document.getElementById('prodTons').value || 0);
+  const lhv = Math.max(1, +document.getElementById('lhvVal').value || 42700);
+  const dh = Math.max(1, +document.getElementById('deltaH').value || 2600);
+
+  const boilerScaled = boilerMonthly * factor;
+  const totalConsScaled = totalConsMonthly * factor;
+  const recScaled = recL * factor;
+  const forkScaled = forkL * factor;
+  const varScaled = varianceMonthly * factor;
+  const steamScaled = sMonthly * factor;
+  const waterScaled = wMonthly * factor;
+  const prodScaled = prodMonthly * factor;
+
+  const lPerTonSteam = sMonthly > 0 ? boilerMonthly / sMonthly : 0;
+  const lPerTonProd = prodMonthly > 0 ? totalConsMonthly / prodMonthly : 0;
+  const steamWaterRatio = wMonthly > 0 ? (sMonthly / wMonthly) * 100 : 0;
+  const efficiency = (boilerMonthly > 0 && sMonthly > 0)
+    ? ((sMonthly * 1000 * dh) / (boilerMonthly * 0.84 * lhv)) * 100 : 0;
+
+  document.getElementById('periodBadge').textContent = `العرض الحالي: ${periodLabel}`;
+  document.getElementById('lblBoiler').textContent = `المنصرف الفعلي للغلايات (${periodLabel})`;
+  document.getElementById('kBoilerL').textContent = `${fmt(boilerScaled)} L`;
+  document.getElementById('kTotalCons').textContent = `الإجمالي (مع الرفاعات والتسوية): ${fmt(totalConsScaled)} L`;
+  document.getElementById('kLperTonSteam').textContent = `${lPerTonSteam.toFixed(2)} L/t`;
+  document.getElementById('kSteamCons').textContent = `كمية البخار: ${fmt(steamScaled)} طن`;
+  document.getElementById('kEfficiency').textContent = `${efficiency.toFixed(1)}%`;
+  document.getElementById('kLperTonProd').textContent = `${lPerTonProd.toFixed(2)} L/t`;
+  document.getElementById('kProdSub').textContent = `من إجمالي إنتاج ${fmt(prodScaled)} طن`;
+  document.getElementById('lblVar').textContent = `الفاقد / فارق الجرد (${periodLabel})`;
+  document.getElementById('kVariance').textContent = `${fmt(varScaled)} L`;
+  document.getElementById('kVarCost').textContent = `${fmt(varScaled * price)} ريال | ${varPct.toFixed(2)}%`;
+  document.getElementById('steamWaterRes').textContent = `نسبة البخار / الماء: ${steamWaterRatio.toFixed(1)}%`;
+
+  document.getElementById('flowBadge').textContent = `الاستلام: ${fmt(recScaled)} L | الغلاية: ${fmt(boilerScaled)} L`;
+  document.getElementById('svgRecTxt').textContent = `${fmt(recScaled)} L`;
+  document.getElementById('svgForkTxt').textContent = `${fmt(forkScaled)} L`;
+  document.getElementById('svgBoilerTxt').textContent = `${fmt(boilerScaled)} L`;
+  document.getElementById('svgSteamTxt').textContent = `بخار: ${fmt(steamScaled)} طن`;
+  document.getElementById('svgWaterTxt').textContent = `ماء: ${fmt(waterScaled)} م³`;
+
+  const setLiq = (id, yBase, maxH, pct) => {
+    const h = Math.max(2, Math.min(1, pct) * maxH);
+    const el = document.getElementById(id);
+    el.setAttribute('y', yBase - h);
+    el.setAttribute('height', h);
+  };
+  setLiq('t1Liq', 89, 50, t1C / 67548);
+  setLiq('t2Liq', 152, 50, t2C / 60036);
+  setLiq('t3Liq', 216, 50, t3C / 51671);
+  setLiq('tDayLiq', 250, 114, tdC / 7841);
+
+  document.getElementById('t1Txt').textContent = `${fmt(t1C)} L`;
+  document.getElementById('t2Txt').textContent = `${fmt(t2C)} L`;
+  document.getElementById('t3Txt').textContent = `${fmt(t3C)} L`;
+  document.getElementById('tdTxt').textContent = `${fmt(tdC)} L`;
+
+  const rows = [
+    ['خزان (1) - A', 67548, t1P, t1C],
+    ['خزان (2) - B', 60036, t2P, t2C],
+    ['خزان (3) - C', 51671, t3P, t3C],
+    ['خزان يومي حلويات', 7841, tdP, tdC]
+  ];
+  document.getElementById('tankTableBody').innerHTML = rows.map(r => {
+    const pct = Math.min(100, (r[3] / r[1]) * 100);
+    return `<tr>
+      <td>${r[0]}</td><td>${fmt(r[1])}</td><td>${fmt(r[2])}</td><td>${fmt(r[3])}</td>
+      <td><div class="bar-wrap"><div class="bar-fill" style="width:${pct}%"></div></div><small>${pct.toFixed(1)}%</small></td>
+    </tr>`;
+  }).join('') + `<tr style="font-weight:700; background:#090d16;">
+    <td>الإجمالي</td><td>${fmt(187096)}</td><td>${fmt(prevTotal)}</td><td>${fmt(currTotal)}</td>
+    <td class="${varianceMonthly < 0 ? 'neg' : 'pos'}">فارق الجرد الشهري: ${fmt(varianceMonthly)} L</td>
+  </tr>`;
+}
+
+function togglePlay() {
+  playing = !playing;
+  document.getElementById('app').classList.toggle('paused', !playing);
+  document.getElementById('playBtn').textContent = playing ? "⏸ إيقاف الحركة" : "▶ تشغيل الحركة";
+}
+
+function resetDefaults() {
+  const d = {
+    mRecPrev:5750650, mRecCurr:5852150, mDailyPrev:7571210, mDailyCurr:7649630,
+    mForkPrev:2294310, mForkCurr:2294310, adjLiters:220, pricePerL:560,
+    t1Prev:16, t1Curr:106, t2Prev:7, t2Curr:5.5, t3Prev:17, t3Curr:7, tdPrev:114, tdCurr:110,
+    wPrev:10000, wCurr:11150, sPrev:5000, sCurr:6050, prodTons:1500, daysInMonth:28, lhvVal:42700, deltaH:2600
+  };
+  for (const k in d) document.getElementById(k).value = d[k];
+  calc();
+}
+calc();
+</script>
+</body>
+</html>
