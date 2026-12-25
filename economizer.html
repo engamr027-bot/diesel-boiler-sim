@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>Economizer P&ID Simulation - Realistic Flow & Safety</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 10px; }
+  h2 { margin: 4px 0 8px; font-size: 17px; text-align: center; }
+  .panel { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; }
+  button {
+    border: none; border-radius: 6px; padding: 6px 10px; font-weight: bold; cursor: pointer; font-size: 12px;
+  }
+  .open { background: #22c55e; color: #052e16; }
+  .closed { background: #ef4444; color: #fff; }
+  .trip { background: #f97316; color: #fff; }
+  .pump-on { background: #0284c7; color: #fff; }
+  .pump-off { background: #64748b; color: #fff; }
+  .boiler-on { background: #d97706; color: #fff; }
+  .boiler-off { background: #64748b; color: #fff; }
+  .reset-btn { background: #334155; color: #f8fafc; border: 1px solid #64748b; }
+  .slider-box { display: flex; align-items: center; gap: 6px; background: #0f172a; padding: 5px 10px; border-radius: 6px; font-size: 12px; }
+  svg { width: 100%; height: 610px; background: #e2e8f0; border-radius: 10px; display: block; border: 2px solid #94a3b8; }
+  .pipe { fill: none; stroke: #64748b; stroke-width: 5; stroke-linejoin: round; stroke-linecap: round; }
+  .lbl { font-size: 11px; font-weight: bold; fill: #0f172a; }
+  .ar-lbl { font-size: 13px; font-weight: bold; fill: #b91c1c; }
+  .status-box { display: flex; gap: 10px; justify-content: center; font-size: 12px; margin-top: 8px; flex-wrap: wrap; }
+  .badge { background: #0f172a; padding: 4px 10px; border-radius: 6px; border: 1px solid #334155; }
+  .alert { background: #7f1d1d; border-color: #ef4444; color: #fecaca; font-weight: bold; }
+  .valve-group, .pump-group { cursor: pointer; }
+  .valve-group:hover polygon { stroke: #2563eb; stroke-width: 2.5; }
+  .pump-group:hover circle { stroke: #2563eb; stroke-width: 3; }
+</style>
+</head>
+<body>
+
+<h2>محاكاة الموفر (سفتي متصل قبل دخول الموفر + عرض واقعي)</h2>
+
+<div class="panel">
+  <div class="controls" id="controls"></div>
+  <div class="status-box">
+    <div class="badge" id="pBadge">الضغط الفعلي: 10.0 bar</div>
+    <div class="badge" id="rBadge">W32.023: NORMAL (CLOSED)</div>
+    <div class="badge" id="bBadge">المسار بعد الموفر: OPEN</div>
+    <div class="badge" id="dBadge">32.001 Active: NO</div>
+  </div>
+</div>
+
+<svg id="scene" viewBox="0 0 1000 710">
+  <defs>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+    </marker>
+    <marker id="arrowRed" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+
+  
+  <text x="360" y="34" class="ar-lbl" text-anchor="middle">خروج العادم من الغلاية</text>
+  <line x1="395" y1="41" x2="455" y2="71" stroke="#2563eb" stroke-width="3" stroke-dasharray="6 4"/>
+  <polygon points="462,75 448,75 456,63" fill="#2563eb"/>
+
+  <text x="865" y="38" class="ar-lbl" text-anchor="middle">دخول الماء من المضخة</text>
+  <line x1="815" y1="46" x2="752" y2="78" stroke="#2563eb" stroke-width="3" stroke-dasharray="6 4"/>
+  <polygon points="745,82 759,83 753,71" fill="#2563eb"/>
+
+  
+  <rect x="462" y="75" width="12" height="22" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+  <polygon points="452,75 484,75 468,52" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+
+  
+  <rect x="708" y="62" width="14" height="20" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+  <polygon points="698,82 732,82 715,100" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+
+  
+  <g id="feedPumpGroup" class="pump-group" transform="translate(715, 138)">
+    <polygon points="-24,24 24,24 0,-18" fill="#e0f2fe" stroke="#0f172a" stroke-width="2.2"/>
+    <circle id="feedPumpCircle" cx="0" cy="4" r="21" fill="#0284c7" stroke="#0f172a" stroke-width="2.2"/>
+    <g id="pumpImpeller">
+      <line x1="-12" y1="4" x2="12" y2="4" stroke="#ffffff" stroke-width="3"/>
+      <line x1="0" y1="-8" x2="0" y2="16" stroke="#ffffff" stroke-width="3"/>
+    </g>
+    <text x="46" y="4" class="lbl" text-anchor="start">PUMP</text>
+    <text id="feedPumpStateLbl" x="46" y="18" font-size="10" font-weight="bold" fill="#0369a1">ON</text>
+  </g>
+
+  
+  <rect id="boilerRect" x="150" y="560" width="175" height="108" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="3"/>
+  <g id="boilerFlame" transform="translate(237, 636)">
+    <path d="M0,-24 C12,-10 14,4 0,12 C-14,4 -12,-10 0,-24 Z" fill="#f97316"/>
+    <path d="M0,-14 C6,-5 7,3 0,9 C-7,3 -6,-5 0,-14 Z" fill="#fde047"/>
+  </g>
+  <text x="237" y="592" text-anchor="middle" fill="#b91c1c" font-size="22" font-weight="bold">BOILER</text>
+  <text id="boilerStatusTxt" x="237" y="660" text-anchor="middle" fill="#92400e" font-size="11" font-weight="bold">RUNNING</text>
+
+  
+  <rect id="ecoRect" x="395" y="280" width="185" height="168" fill="#f8fafc" stroke="#0f172a" stroke-width="2.5"/>
+  <polyline points="415,335 445,415 495,305 545,415 565,360" fill="none" stroke="#0284c7" stroke-width="4"/>
+  <text x="530" y="432" class="lbl" text-anchor="middle">W32.506</text>
+
+  
+  <polyline id="pipe-23.001" class="pipe" points="325,612 468,612 468,97"/>
+  <polyline id="pipe-40.002" class="pipe" points="715,100 715,120"/>
+  <polyline id="pipe-40.002-after" class="pipe" points="715,162 715,320 580,320"/>
+  
+  <polyline id="pipe-safety-branch" class="pipe" points="715,272 855,272 855,315"/>
+  <polyline id="pipe-bypass" class="pipe" points="715,255 225,255 225,335"/>
+  <polyline id="pipe-32.013" class="pipe" points="395,335 225,335 225,560"/>
+  <polyline id="pipe-32.007" class="pipe" points="325,335 325,522 855,522"/>
+  <polyline id="pipe-32.008" class="pipe" points="650,320 650,522 855,522"/>
+  <polyline id="pipe-32.018" class="pipe" points="580,410 605,410 605,522"/>
+  <polyline id="pipe-32.002" class="pipe" points="855,355 855,522"/>
+  <polyline id="pipe-32.003" class="pipe" stroke-dasharray="7 5" points="855,315 855,175"/>
+  <polygon points="845,178 865,178 855,160" fill="none" stroke="#0f172a" stroke-width="2"/>
+  <line id="pipe-32.001" class="pipe" x1="855" y1="522" x2="855" y2="600"/>
+  <polygon points="844,600 866,600 855,620" fill="none" stroke="#0f172a" stroke-width="2"/>
+
+  
+  <text x="454" y="170" class="lbl" transform="rotate(-90 454,170)">23.001</text>
+  <text x="700" y="114" class="lbl" transform="rotate(-90 700,114)">40.002</text>
+  <text x="700" y="235" class="lbl" transform="rotate(-90 700,235)">40.002</text>
+  <text x="790" y="264" class="lbl" text-anchor="middle">Safety Tap (Pre-Eco)</text>
+  <text x="212" y="450" class="lbl" transform="rotate(-90 212,450)">32.013</text>
+  <text x="313" y="472" class="lbl" transform="rotate(-90 313,472)">32.007</text>
+  <text x="638" y="472" class="lbl" transform="rotate(-90 638,472)">32.008</text>
+  <text x="595" y="472" class="lbl" transform="rotate(-90 595,472)">32.018</text>
+  <text x="872" y="235" class="lbl" transform="rotate(-90 872,235)">32.003</text>
+  <text x="872" y="445" class="lbl" transform="rotate(-90 872,445)">32.002</text>
+  <text x="775" y="513" class="lbl">32.001</text>
+  <text x="840" y="570" class="lbl" transform="rotate(-90 840,570)">32.001</text>
+
+  
+  <circle cx="280" cy="462" r="24" fill="#eef2ff" stroke="#0f172a" stroke-width="2"/>
+  <text x="280" y="458" text-anchor="middle" font-size="11" font-weight="bold" fill="#0f172a">TI</text>
+  <text x="280" y="473" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#0f172a">W32.020</text>
+
+  <circle cx="755" cy="462" r="24" fill="#eef2ff" stroke="#0f172a" stroke-width="2"/>
+  <text x="755" y="458" text-anchor="middle" font-size="11" font-weight="bold" fill="#0f172a">PI</text>
+  <text x="755" y="473" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#0f172a">W32.024</text>
+
+  
+  <g id="steam-layer" opacity="0"></g>
+  <g id="valves-layer"></g>
+  <g id="dots-layer"></g>
+</svg>
+
+<script>
+const state = {
+  pumpOn: true,
+  boilerOn: true,
+  pressure: 10.0,
+  tripBar: 16.0,
+  valves: {
+    "D13.001": true,
+    "W32.011": true,
+    "W32.012": true,
+    "W32.013": true,
+    "W32.015": false,
+    "W32.017": false,
+    "W32.018": false,
+    "W32.023": false,
+    "W32.029": true
+  }
+};
+
+const valveCoords = {
+  "W32.013": [715, 215],
+  "W32.015": [290, 255],
+  "W32.011": [715, 320],
+  "W32.012": [290, 335],
+  "D13.001": [225, 515],
+  "W32.018": [325, 400],
+  "W32.017": [650, 400],
+  "W32.023": [855, 335],
+  "W32.029": [468, 545]
+};
+
+const valvesLayer = document.getElementById("valves-layer");
+const valveShapes = {};
+
+for (const [id, [x, y]] of Object.entries(valveCoords)) {
+  const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  g.setAttribute("class", "valve-group");
+  g.innerHTML = `
+    <circle cx="${x}" cy="${y}" r="20" fill="transparent"/>
+    <polygon points="${x-14},${y-10} ${x-14},${y+10} ${x},${y}" fill="#22c55e" stroke="#0f172a" stroke-width="1.5"/>
+    <polygon points="${x+14},${y-10} ${x+14},${y+10} ${x},${y}" fill="#22c55e" stroke="#0f172a" stroke-width="1.5"/>
+    <text x="${x}" y="${y-16}" text-anchor="middle" font-size="11" font-weight="bold" fill="#0f172a">${id}</text>
+  `;
+  g.onclick = () => { state.valves[id] = !state.valves[id]; };
+  valvesLayer.appendChild(g);
+  valveShapes[id] = g.querySelectorAll("polygon");
+}
+
+// سحابة بخار تنفيس عند فتح صمام الأمان W32.023
+const steamLayer = document.getElementById("steam-layer");
+const puffs = [];
+for (let i = 0; i < 6; i++) {
+  const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  c.setAttribute("r", 10 + i * 3);
+  c.setAttribute("fill", "#ffffff");
+  c.setAttribute("stroke", "#94a3b8");
+  c.setAttribute("stroke-width", "1.2");
+  steamLayer.appendChild(c);
+  puffs.push({ el: c, phase: i / 6 });
+}
+
+document.getElementById("feedPumpGroup").onclick = () => { state.pumpOn = !state.pumpOn; };
+
+const controls = document.getElementById("controls");
+const valveBtns = {};
+
+const pumpBtn = document.createElement("button");
+pumpBtn.className = "pump-on";
+pumpBtn.onclick = () => { state.pumpOn = !state.pumpOn; };
+controls.appendChild(pumpBtn);
+
+const boilerBtn = document.createElement("button");
+boilerBtn.className = "boiler-on";
+boilerBtn.onclick = () => { state.boilerOn = !state.boilerOn; };
+controls.appendChild(boilerBtn);
+
+for (const id of Object.keys(state.valves)) {
+  const btn = document.createElement("button");
+  btn.onclick = () => { state.valves[id] = !state.valves[id]; };
+  controls.appendChild(btn);
+  valveBtns[id] = btn;
+}
+
+const resetBtn = document.createElement("button");
+resetBtn.className = "reset-btn";
+resetBtn.textContent = "Reset W32.023";
+resetBtn.onclick = () => {
+  state.valves["W32.023"] = false;
+  if (state.pressure >= state.tripBar) {
+    state.pressure = 10.0;
+    pSlider.value = 10.0;
+    pVal.textContent = "10.0";
+  }
+};
+controls.appendChild(resetBtn);
+
+const sliderBox = document.createElement("div");
+sliderBox.className = "slider-box";
+sliderBox.innerHTML = `<span>الضغط:</span><input id="pSlider" type="range" min="0" max="25" step="0.5" value="10"><span id="pVal">10.0</span> bar`;
+controls.appendChild(sliderBox);
+const pSlider = document.getElementById("pSlider");
+const pVal = document.getElementById("pVal");
+pSlider.oninput = () => {
+  state.pressure = parseFloat(pSlider.value);
+  pVal.textContent = state.pressure.toFixed(1);
+};
+
+const dotsLayer = document.getElementById("dots-layer");
+const pipeSpecs = {};
+for (const key of ["40.002","40.002-after","safety-branch","bypass","32.013","23.001","32.007","32.008","32.018","32.002","32.003","32.001"]) {
+  const el = document.getElementById("pipe-" + key);
+  const len = el.getTotalLength();
+  const count = Math.max(2, Math.floor(len / 95));
+  const dots = [];
+  for (let i = 0; i < count; i++) {
+    const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    c.setAttribute("r", "4.4");
+    c.setAttribute("fill", "#0284c7");
+    dotsLayer.appendChild(c);
+    dots.push({ el: c, t: i / count });
+  }
+  pipeSpecs[key] = { el, len, dots };
+}
+
+let angle = 0;
+function animate() {
+  const v = state.valves;
+  const waterIn = state.pumpOn && v["W32.013"] && v["W32.011"];
+  const afterEcoBlocked = !v["W32.012"] || !v["D13.001"];
+
+  let effectivePressure = state.pressure;
+  if (waterIn && afterEcoBlocked) {
+    effectivePressure = Math.max(effectivePressure, 21.5);
+  }
+
+  const safetyTripped = (effectivePressure >= state.tripBar) || (waterIn && afterEcoBlocked);
+  if (safetyTripped) {
+    v["W32.023"] = true;
+  }
+
+  if (state.pumpOn) angle = (angle + 8) % 360;
+  document.getElementById("pumpImpeller").setAttribute("transform", `rotate(${angle} 0 4)`);
+
+  const flame = document.getElementById("boilerFlame");
+  flame.setAttribute("opacity", state.boilerOn ? (0.75 + 0.25 * Math.sin(angle * 0.2)) : "0.08");
+
+  pumpBtn.textContent = state.pumpOn ? "المضخة: ON" : "المضخة: OFF";
+  pumpBtn.className = state.pumpOn ? "pump-on" : "pump-off";
+  document.getElementById("feedPumpCircle").setAttribute("fill", state.pumpOn ? "#0284c7" : "#94a3b8");
+  document.getElementById("feedPumpStateLbl").textContent = state.pumpOn ? "ON" : "OFF";
+
+  boilerBtn.textContent = state.boilerOn ? "الغلاية: ON" : "الغلاية: OFF";
+  boilerBtn.className = state.boilerOn ? "boiler-on" : "boiler-off";
+  document.getElementById("boilerRect").setAttribute("fill", state.boilerOn ? "#fef3c7" : "#cbd5e1");
+  document.getElementById("boilerStatusTxt").textContent = state.boilerOn ? "RUNNING" : "STOPPED";
+
+  for (const [id, open] of Object.entries(v)) {
+    const btn = valveBtns[id];
+    btn.textContent = `${id}: ${open ? "OPEN" : "CLOSED"}`;
+    const isTrip = (id === "W32.023" && open);
+    btn.className = isTrip ? "trip" : (open ? "open" : "closed");
+    const color = isTrip ? "#f97316" : (open ? "#22c55e" : "#ef4444");
+    valveShapes[id].forEach(p => p.setAttribute("fill", color));
+  }
+
+  const preEcoFeed = state.pumpOn && v["W32.013"];
+  const bypassActive = preEcoFeed && v["W32.015"];
+  const boilerLineActive = waterIn && !afterEcoBlocked;
+  const flueActive = state.boilerOn && v["W32.029"];
+  const drainActive = v["W32.018"];
+  const ventActive = v["W32.017"];
+  const reliefActive = v["W32.023"];
+  const safetyBranchActive = preEcoFeed && reliefActive;
+  const condActive = flueActive;
+  const mainDrainActive = drainActive || ventActive || reliefActive || condActive;
+
+  steamLayer.setAttribute("opacity", reliefActive ? "0.85" : "0");
+  puffs.forEach(p => {
+    p.phase = (p.phase + 0.015) % 1;
+    const py = 148 - p.phase * 75;
+    const px = 855 + Math.sin(p.phase * 8) * 18;
+    p.el.setAttribute("cx", px);
+    p.el.setAttribute("cy", py);
+    p.el.setAttribute("opacity", (1 - p.phase).toFixed(2));
+  });
+
+  const flow = {
+    "40.002": [state.pumpOn, "#0284c7"],
+    "40.002-after": [waterIn, "#0284c7"],
+    "safety-branch": [safetyBranchActive, "#ef4444"],
+    "bypass": [bypassActive, "#0ea5e9"],
+    "32.013": [boilerLineActive, "#0369a1"],
+    "23.001": [flueActive, "#d97706"],
+    "32.007": [drainActive, "#06b6d4"],
+    "32.008": [ventActive, "#14b8a6"],
+    "32.018": [condActive, "#64748b"],
+    "32.002": [reliefActive, "#ef4444"],
+    "32.003": [reliefActive, "#dc2626"],
+    "32.001": [mainDrainActive, "#0f766e"]
+  };
+
+  for (const [key, [active, color]] of Object.entries(flow)) {
+    const spec = pipeSpecs[key];
+    spec.el.setAttribute("stroke", active ? color : "#94a3b8");
+    spec.dots.forEach(d => {
+      if (active) d.t = (d.t + 0.007) % 1;
+      const pt = spec.el.getPointAtLength(d.t * spec.len);
+      d.el.setAttribute("cx", pt.x);
+      d.el.setAttribute("cy", pt.y);
+      d.el.setAttribute("fill", active ? color : "#cbd5e1");
+    });
+  }
+
+  const pBadge = document.getElementById("pBadge");
+  const rBadge = document.getElementById("rBadge");
+  const bBadge = document.getElementById("bBadge");
+
+  pBadge.textContent = `الضغط الفعلي: ${effectivePressure.toFixed(1)} bar`;
+  pBadge.className = effectivePressure >= state.tripBar ? "badge alert" : "badge";
+
+  rBadge.textContent = `W32.023: ${v["W32.023"] ? "TRIPPED (OPEN)" : "NORMAL (CLOSED)"}`;
+  rBadge.className = v["W32.023"] ? "badge alert" : "badge";
+
+  bBadge.textContent = afterEcoBlocked ? "انسداد بعد الموفر (W32.012 / D13.001)" : "المسار بعد الموفر: OPEN";
+  bBadge.className = (waterIn && afterEcoBlocked) ? "badge alert" : "badge";
+
+  document.getElementById("dBadge").textContent = `32.001 Active: ${mainDrainActive ? "YES" : "NO"}`;
+
+  requestAnimationFrame(animate);
+}
+animate();
+</script>
+</body>
+</html>
